@@ -69,6 +69,19 @@ function isActive(user) {
   return user.accessStatus === 'ACTIVE' && user.accessUntil && new Date(user.accessUntil) > new Date();
 }
 
+function licensePayload(user, extra = {}) {
+  const now = new Date();
+  const accessUntil = user?.accessUntil || null;
+  const ms = accessUntil ? new Date(accessUntil).getTime() - now.getTime() : 0;
+  const daysRemaining = ms > 0 ? Math.ceil(ms / 86400000) : 0;
+  return {
+    accessUntil,
+    daysRemaining,
+    expiresSoon: daysRemaining > 0 && daysRemaining <= 3,
+    ...extra
+  };
+}
+
 export async function validateUsage(req, action = 'USAGE_CHECK') {
   const user = await prisma.user.findUnique({ where: { id: req.user.id } });
   if (!user) return { ok: false, status: 'INVALID', message: 'Usuário inválido.' };
@@ -80,13 +93,13 @@ export async function validateUsage(req, action = 'USAGE_CHECK') {
     if (!device) device = await registerDevice(user.id, req, browserId, 'Chrome Extension');
     else if (device.userId !== user.id) {
       await writeAccessLog(req, { userId: user.id, email: user.email, action: 'ACCOUNT_SHARING_DETECTED', success: false, message: `Dispositivo pertence ao usuário ${device.userId}`, browserId });
-      return { ok: false, status: 'BLOCKED', message: 'Este navegador está vinculado a outra conta.' };
+      return licensePayload(user, { ok: false, status: 'BLOCKED', message: 'Este navegador está vinculado a outra conta.' });
     } else {
       await prisma.device.update({ where: { browserId }, data: { lastSeen: new Date(), ip: clientIp(req), userAgent: req.headers['user-agent'] || null } });
     }
     if (device?.blocked) {
       await writeAccessLog(req, { userId: user.id, email: user.email, action, success: false, message: 'Dispositivo bloqueado', browserId });
-      return { ok: false, status: 'BLOCKED', message: 'Este dispositivo foi bloqueado pelo administrador.' };
+      return licensePayload(user, { ok: false, status: 'BLOCKED', message: 'Este dispositivo foi bloqueado pelo administrador.' });
     }
   }
 
@@ -106,23 +119,23 @@ export async function validateUsage(req, action = 'USAGE_CHECK') {
       message: `Conta usada em ${activeDevices.length} dispositivos nos últimos ${days} dias. Limite: ${maxDevices}.`,
       browserId
     });
-    return { ok: false, status: 'DEVICE_LIMIT', message: 'Conta em uso em mais dispositivos que o permitido. Entre em contato com o suporte.' };
+    return licensePayload(user, { ok: false, status: 'DEVICE_LIMIT', message: 'Conta em uso em mais dispositivos que o permitido. Entre em contato com o suporte.' });
   }
 
   if (user.accessStatus === 'BLOCKED') {
     await writeAccessLog(req, { userId: user.id, email: user.email, action, success: false, message: 'Usuário bloqueado', browserId });
-    return { ok: false, status: 'BLOCKED', accessUntil: user.accessUntil, message: 'Conta bloqueada pelo administrador.' };
+    return licensePayload(user, { ok: false, status: 'BLOCKED', message: 'Conta bloqueada pelo administrador.' });
   }
   if (isExpired(user)) {
     await prisma.user.update({ where: { id: user.id }, data: { accessStatus: 'EXPIRED' } });
     await writeAccessLog(req, { userId: user.id, email: user.email, action, success: false, message: 'Acesso expirado', browserId });
-    return { ok: false, status: 'EXPIRED', accessUntil: user.accessUntil, message: 'Acesso expirado.' };
+    return licensePayload(user, { ok: false, status: 'EXPIRED', message: 'Acesso expirado.' });
   }
   if (!isActive(user)) {
     await writeAccessLog(req, { userId: user.id, email: user.email, action, success: false, message: 'Acesso inativo', browserId });
-    return { ok: false, status: user.accessStatus, accessUntil: user.accessUntil, message: 'Acesso inativo, expirado ou bloqueado.' };
+    return licensePayload(user, { ok: false, status: user.accessStatus, message: 'Acesso inativo, expirado ou bloqueado.' });
   }
 
   await writeAccessLog(req, { userId: user.id, email: user.email, action, success: true, message: 'Acesso liberado', browserId });
-  return { ok: true, status: user.accessStatus, accessUntil: user.accessUntil, message: 'Acesso liberado.' };
+  return licensePayload(user, { ok: true, status: user.accessStatus, message: 'Acesso liberado.' });
 }

@@ -40,17 +40,18 @@ async function syncMercadoPagoPayment(mpId) {
   const status = mapStatus(info.status);
   if (!localId) return { info, payment: null };
 
+  const previous = await prisma.payment.findUnique({ where: { id: localId } });
   const pay = await prisma.payment.update({
     where: { id: localId },
     data: {
       providerPaymentId: String(mpId),
       status,
-      approvedAt: status === 'APPROVED' ? new Date() : undefined,
+      approvedAt: status === 'APPROVED' && !previous?.approvedAt ? new Date() : undefined,
       raw: JSON.stringify(info)
     }
   });
 
-  if (status === 'APPROVED') await activateUserFromPayment(pay);
+  if (status === 'APPROVED' && previous?.status !== 'APPROVED') await activateUserFromPayment(pay);
   return { info, payment: pay };
 }
 
@@ -137,17 +138,21 @@ router.post('/checkout', auth, async (req, res) => {
     const qrCodeBase64 = tx.qr_code_base64 || null;
     const ticketUrl = tx.ticket_url || null;
 
+    const mappedStatus = mapStatus(mpData.status);
     const payment = await prisma.payment.update({
       where: { id: localPayment.id },
       data: {
         providerPaymentId: String(mpData.id),
-        status: mapStatus(mpData.status),
+        status: mappedStatus,
+        approvedAt: mappedStatus === 'APPROVED' ? new Date() : undefined,
         qrCode,
         qrCodeBase64,
         ticketUrl,
         raw: JSON.stringify(mpData)
       }
     });
+
+    if (mappedStatus === 'APPROVED') await activateUserFromPayment(payment);
 
     res.json({
       paymentId: payment.id,
@@ -189,11 +194,17 @@ router.get('/status/:id', auth, async (req, res) => {
       ok: true,
       payment: current,
       approved: current.status === 'APPROVED',
-      license: {
-        accessStatus: user.accessStatus,
-        accessUntil: user.accessUntil,
-        active: user.accessStatus === 'ACTIVE' && user.accessUntil && new Date(user.accessUntil) > new Date()
-      }
+      license: (() => {
+        const ms = user.accessUntil ? new Date(user.accessUntil).getTime() - Date.now() : 0;
+        const daysRemaining = ms > 0 ? Math.ceil(ms / 86400000) : 0;
+        return {
+          accessStatus: user.accessStatus,
+          accessUntil: user.accessUntil,
+          active: user.accessStatus === 'ACTIVE' && user.accessUntil && new Date(user.accessUntil) > new Date(),
+          daysRemaining,
+          expiresSoon: daysRemaining > 0 && daysRemaining <= 3
+        };
+      })()
     });
   } catch (e) {
     res.status(500).json({ error: e.message || 'Erro ao consultar pagamento.' });
