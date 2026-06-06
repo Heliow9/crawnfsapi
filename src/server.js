@@ -1,0 +1,16 @@
+import 'dotenv/config';
+import express from 'express';
+import cors from 'cors';
+import morgan from 'morgan';
+import authRoutes from './routes/auth.js';
+import paymentRoutes from './routes/payments.js';
+import adminRoutes from './routes/admin.js';
+const app=express();
+app.use(cors({origin:true,credentials:true}));
+app.use(express.json({limit:'2mb'}));
+app.use(morgan('dev'));
+app.get('/health',(req,res)=>res.json({ok:true}));
+app.use('/api/auth',authRoutes);
+app.use('/api/payments',paymentRoutes);
+app.use('/api/admin',adminRoutes);
+const port=process.env.PORT||3001;app.listen(port,()=>console.log(`API rodando na porta ${port}`));

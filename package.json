@@ -1,0 +1,27 @@
+{
+  "scripts": {
+    "dev": "nodemon src/server.js",
+    "start": "node src/server.js",
+    "prisma:generate": "prisma generate",
+    "prisma:push": "prisma db push",
+    "prisma:migrate": "prisma migrate dev",
+    "prisma:deploy": "prisma migrate deploy"
+  },
+  "dependencies": {
+    "@prisma/client": "^5.22.0",
+    "bcryptjs": "latest",
+    "cors": "latest",
+    "dotenv": "latest",
+    "express": "latest",
+    "jsonwebtoken": "latest",
+    "mercadopago": "latest",
+    "morgan": "latest",
+    "zod": "latest",
+    "qrcode": "latest"
+  },
+  "devDependencies": {
+    "nodemon": "latest",
+    "prisma": "^5.22.0"
+  },
+  "type": "module"
+}
